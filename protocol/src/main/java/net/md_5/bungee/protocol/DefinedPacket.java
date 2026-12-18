@@ -169,18 +169,30 @@ public abstract class DefinedPacket
 
     public static BaseComponent readBaseComponent(ByteBuf buf, int maxStringLength, int protocolVersion)
     {
+        int start = buf.readerIndex();
+        int length = ( protocolVersion >= ProtocolConstants.MINECRAFT_1_20_3 ) ? ComponentCache.tagLength( buf ) : ComponentCache.stringLength( buf, maxStringLength );
+        BaseComponent cached = ComponentCache.getDecoded( protocolVersion, buf, length );
+        if ( cached != null )
+        {
+            return cached;
+        }
+
+        BaseComponent component;
         if ( protocolVersion >= ProtocolConstants.MINECRAFT_1_20_3 )
         {
             TypedTag nbt = (TypedTag) readTag( buf, protocolVersion );
             JsonElement json = TagUtil.toJson( nbt );
 
-            return ChatSerializer.forVersion( protocolVersion ).deserialize( json );
+            component = ChatSerializer.forVersion( protocolVersion ).deserialize( json );
         } else
         {
             String string = readString( buf, maxStringLength );
 
-            return ChatSerializer.forVersion( protocolVersion ).deserialize( string );
+            component = ChatSerializer.forVersion( protocolVersion ).deserialize( string );
         }
+
+        ComponentCache.putDecoded( protocolVersion, buf, start, length, component );
+        return component;
     }
 
     public static ComponentStyle readComponentStyle(ByteBuf buf, int protocolVersion)
@@ -204,6 +216,12 @@ public abstract class DefinedPacket
 
     public static void writeBaseComponent(BaseComponent message, ByteBuf buf, int protocolVersion)
     {
+        if ( ComponentCache.writeEncoded( protocolVersion, message, buf ) )
+        {
+            return;
+        }
+
+        int start = buf.writerIndex();
         if ( protocolVersion >= ProtocolConstants.MINECRAFT_1_20_3 )
         {
             JsonElement json = ChatSerializer.forVersion( protocolVersion ).toJson( message );
@@ -215,6 +233,8 @@ public abstract class DefinedPacket
 
             writeString( string, buf );
         }
+
+        ComponentCache.putEncoded( protocolVersion, message, buf, start );
     }
 
     public static void writeComponentStyle(ComponentStyle style, ByteBuf buf, int protocolVersion)
